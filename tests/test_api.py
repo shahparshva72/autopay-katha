@@ -148,3 +148,10 @@ def test_analyze_statement_opens_aes_pdf_with_empty_user_password() -> None:
 
     assert _post_statement(pdf).json()["debits_found"] == 3
     assert _post_statement(pdf, "anything").json()["debits_found"] == 3
+
+
+def test_analyze_statement_rejects_long_password_without_echoing_it() -> None:
+    response = _post_statement(_pdf(STATEMENT, user_password="RAHU1501"), "x" * 2000)
+
+    assert response.status_code == 400
+    assert "xxxx" not in response.text

@@ -17,6 +17,7 @@ from core.parsing import EncryptedPdfError, parse_debit_sms, parse_statement_pdf
 WEB_INDEX = Path(__file__).resolve().parent.parent / "apps" / "web" / "index.html"
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_SMS_CHARS = 200_000
+MAX_PDF_PASSWORD_CHARS = 1024
 MAX_SMS_BYTES = 1024 * 1024
 
 app = FastAPI(title="Autopay Katha Tools")
@@ -86,13 +87,15 @@ async def analyze_sms(request: Request) -> AnalysisResponse:
 )
 async def analyze_statement(
     request: Request,
-    pdf_password: str = Header("", alias="X-PDF-Password", max_length=1024),
+    pdf_password: str = Header("", alias="X-PDF-Password"),
 ) -> AnalysisResponse:
     """Body is the raw PDF bytes (Content-Type: application/pdf).
 
     For a locked PDF, send its password percent-encoded (UTF-8) in the X-PDF-Password header.
     The password is only used to open the file; it is never stored or logged.
     """
+    if len(pdf_password) > MAX_PDF_PASSWORD_CHARS:
+        raise HTTPException(400, "PDF password is too long")
     pdf = await _read_body(request, MAX_PDF_BYTES, f"PDF is larger than {MAX_PDF_BYTES // (1024 * 1024)} MB")
     if not pdf.startswith(b"%PDF"):
         raise HTTPException(400, "Upload a PDF file")
