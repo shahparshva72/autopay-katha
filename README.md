@@ -54,7 +54,7 @@ make smoke
 | --- | --- |
 | FastAPI `/health` endpoint | Working, covered by pytest |
 | Repository scaffold | Working |
-| Sarvam client and smoke command | Implemented; smoke not yet run |
+| Sarvam client and smoke command | Working |
 | Text-PDF statement parsing | Working (local, `pypdf`), covered by pytest |
 | Debit SMS parsing | Working (local regex), covered by pytest |
 | Merchant normalization | Local rules for common subscriptions; Sarvam fallback planned |
