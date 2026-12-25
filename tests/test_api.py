@@ -1,3 +1,6 @@
+from urllib.parse import quote
+
+import pytest
 from fastapi.testclient import TestClient
 from fpdf import FPDF
 from fpdf.enums import EncryptionMethod
@@ -17,14 +20,16 @@ STATEMENT = """Opening Balance 1,50,000.00
 05/03/2026 NACH-DR-NETFLIX 199.00 1,49,403.00"""
 
 
-def _pdf(lines: str, user_password: str | None = None) -> bytes:
+def _pdf(
+    lines: str, user_password: str | None = None, encryption_method: EncryptionMethod = EncryptionMethod.AES_256
+) -> bytes:
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font("Helvetica", size=10)
     for line in lines.splitlines():
         pdf.cell(text=line, new_x="LMARGIN", new_y="NEXT")
-    if user_password:
-        pdf.set_encryption(owner_password="owner", user_password=user_password, encryption_method=EncryptionMethod.RC4)
+    if user_password is not None:
+        pdf.set_encryption(owner_password="owner", user_password=user_password, encryption_method=encryption_method)
     return bytes(pdf.output())
 
 
@@ -79,15 +84,6 @@ def test_analyze_statement_rejects_non_pdf() -> None:
     assert response.status_code == 400
 
 
-def test_analyze_statement_rejects_password_protected_pdf() -> None:
-    response = client.post(
-        "/analyze/statement", content=_pdf(STATEMENT, user_password="secret"), headers={"Content-Type": "application/pdf"}
-    )
-
-    assert response.status_code == 400
-    assert "Password-protected" in response.json()["detail"]
-
-
 def test_analyze_statement_rejects_large_pdf(monkeypatch) -> None:
     monkeypatch.setattr(tools.main, "MAX_PDF_BYTES", 100)
 
@@ -96,21 +92,6 @@ def test_analyze_statement_rejects_large_pdf(monkeypatch) -> None:
     )
 
     assert response.status_code == 413
-
-
-def test_analyze_statement_rejects_aes_encrypted_pdf_as_password_protected(monkeypatch) -> None:
-    import pypdf
-    from pypdf.errors import DependencyError
-
-    def aes_reader(*args, **kwargs):
-        raise DependencyError("cryptography>=3.1 is required for AES algorithm")
-
-    monkeypatch.setattr(pypdf, "PdfReader", aes_reader)
-
-    response = client.post("/analyze/statement", content=_pdf(STATEMENT), headers={"Content-Type": "application/pdf"})
-
-    assert response.status_code == 400
-    assert "Password-protected" in response.json()["detail"]
 
 
 def test_analyze_sms_rejects_large_body(monkeypatch) -> None:
@@ -125,3 +106,52 @@ def test_analyze_sms_rejects_invalid_json() -> None:
     response = client.post("/analyze/sms", content=b"not json", headers={"Content-Type": "application/json"})
 
     assert response.status_code == 422
+
+
+def _post_statement(pdf: bytes, password: str | None = None):
+    headers = {"Content-Type": "application/pdf"}
+    if password is not None:
+        headers["X-PDF-Password"] = quote(password)
+    return client.post("/analyze/statement", content=pdf, headers=headers)
+
+
+@pytest.mark.parametrize("method", [EncryptionMethod.AES_256, EncryptionMethod.AES_128, EncryptionMethod.RC4])
+def test_analyze_statement_unlocks_password_protected_pdf(method: EncryptionMethod) -> None:
+    response = _post_statement(_pdf(STATEMENT, user_password="RAHU1501", encryption_method=method), "RAHU1501")
+
+    assert response.status_code == 200
+    assert response.json()["debits_found"] == 3
+
+
+def test_analyze_statement_unlocks_with_non_ascii_password() -> None:
+    response = _post_statement(_pdf(STATEMENT, user_password="pässwort"), "pässwort")
+
+    assert response.status_code == 200
+
+
+def test_analyze_statement_asks_for_password_when_locked() -> None:
+    response = _post_statement(_pdf(STATEMENT, user_password="RAHU1501"))
+
+    assert response.status_code == 400
+    assert "password-protected" in response.json()["detail"]
+
+
+def test_analyze_statement_rejects_wrong_password() -> None:
+    response = _post_statement(_pdf(STATEMENT, user_password="RAHU1501"), "WRONG")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Wrong PDF password"
+
+
+def test_analyze_statement_opens_aes_pdf_with_empty_user_password() -> None:
+    pdf = _pdf(STATEMENT, user_password="")
+
+    assert _post_statement(pdf).json()["debits_found"] == 3
+    assert _post_statement(pdf, "anything").json()["debits_found"] == 3
+
+
+def test_analyze_statement_rejects_long_password_without_echoing_it() -> None:
+    response = _post_statement(_pdf(STATEMENT, user_password="RAHU1501"), "x" * 2000)
+
+    assert response.status_code == 400
+    assert "xxxx" not in response.text

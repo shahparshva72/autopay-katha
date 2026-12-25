@@ -176,23 +176,18 @@ def parse_statement_text(text: str) -> list[Transaction]:
 
 
 class EncryptedPdfError(ValueError):
-    pass
+    """The PDF is locked and the given password (if any) doesn't open it."""
 
 
-def extract_pdf_text(pdf: str | Path | bytes) -> str:
+def extract_pdf_text(pdf: str | Path | bytes, password: str = "") -> str:
     from pypdf import PdfReader
-    from pypdf.errors import DependencyError
 
-    try:
-        reader = PdfReader(BytesIO(pdf) if isinstance(pdf, bytes) else pdf)
-        locked = reader.is_encrypted and not reader.decrypt("")
-    except DependencyError as error:  # AES-encrypted; pypdf needs `cryptography` to open it
-        raise EncryptedPdfError("PDF is AES-encrypted") from error
-    if locked:
-        raise EncryptedPdfError("PDF is password-protected")
+    reader = PdfReader(BytesIO(pdf) if isinstance(pdf, bytes) else pdf)
+    if reader.is_encrypted and not (reader.decrypt(password) or (password and reader.decrypt(""))):
+        raise EncryptedPdfError("wrong PDF password" if password else "PDF is password-protected")
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
-def parse_statement_pdf(pdf: str | Path | bytes) -> list[Transaction]:
-    """Parse a text-based (not scanned) bank statement PDF."""
-    return parse_statement_text(extract_pdf_text(pdf))
+def parse_statement_pdf(pdf: str | Path | bytes, password: str = "") -> list[Transaction]:
+    """Parse a text-based (not scanned) bank statement PDF, unlocking it with `password` if needed."""
+    return parse_statement_text(extract_pdf_text(pdf, password))

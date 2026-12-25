@@ -1,8 +1,9 @@
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import unquote
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +17,7 @@ from core.parsing import EncryptedPdfError, parse_debit_sms, parse_statement_pdf
 WEB_INDEX = Path(__file__).resolve().parent.parent / "apps" / "web" / "index.html"
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_SMS_CHARS = 200_000
+MAX_PDF_PASSWORD_CHARS = 1024
 MAX_SMS_BYTES = 1024 * 1024
 
 app = FastAPI(title="Autopay Katha Tools")
@@ -83,15 +85,26 @@ async def analyze_sms(request: Request) -> AnalysisResponse:
     "/analyze/statement",
     openapi_extra={"requestBody": {"required": True, "content": {"application/pdf": {}}}},
 )
-async def analyze_statement(request: Request) -> AnalysisResponse:
-    """Body is the raw PDF bytes (Content-Type: application/pdf)."""
+async def analyze_statement(
+    request: Request,
+    pdf_password: str = Header("", alias="X-PDF-Password"),
+) -> AnalysisResponse:
+    """Body is the raw PDF bytes (Content-Type: application/pdf).
+
+    For a locked PDF, send its password percent-encoded (UTF-8) in the X-PDF-Password header.
+    The password is only used to open the file; it is never stored or logged.
+    """
+    if len(pdf_password) > MAX_PDF_PASSWORD_CHARS:
+        raise HTTPException(400, "PDF password is too long")
     pdf = await _read_body(request, MAX_PDF_BYTES, f"PDF is larger than {MAX_PDF_BYTES // (1024 * 1024)} MB")
     if not pdf.startswith(b"%PDF"):
         raise HTTPException(400, "Upload a PDF file")
     try:
-        transactions = await run_in_threadpool(parse_statement_pdf, pdf)
+        transactions = await run_in_threadpool(parse_statement_pdf, pdf, unquote(pdf_password))
     except EncryptedPdfError:
-        raise HTTPException(400, "Password-protected PDFs aren't supported yet; upload an unlocked copy")
+        if pdf_password:
+            raise HTTPException(400, "Wrong PDF password")
+        raise HTTPException(400, "This PDF is password-protected; enter its password and try again")
     except (PdfReadError, DependencyError):
         raise HTTPException(400, "Couldn't read this PDF")
     return _analyze(transactions)
