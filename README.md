@@ -11,7 +11,7 @@ flowchart LR
     C --> D[FastAPI tools service]
     D --> E[Web and voice agent apps]
     E --> F[Cancel instructions\nand annual cost report]
-    G[Sarvam AI] -. planned: language, vision,\nand voice assistance .-> E
+    G[Sarvam AI] -. explanation and speech;\nvision and voice planned .-> E
 ```
 
 ## Repository layout
@@ -40,6 +40,7 @@ API:
 
 - `POST /analyze/statement` — body is the raw statement PDF (`Content-Type: application/pdf`, max 10 MB). For a locked PDF, send its password percent-encoded in the `X-PDF-Password` header; it is never stored or logged.
 - `POST /analyze/sms` — JSON `{"text": "<one or more debit SMS>"}`.
+- `POST /explain` — JSON `{"language": "<e.g. hi-IN>", "payments": [...]}`; returns a spoken-style summary text and base64 mp3 audio in one of 11 languages. Requires a Sarvam key on the server.
 
 Both return the debits found, each recurring payment (merchant, cadence, amount, annual cost, last charge, charges seen, and `cancellation` — steps and an official-page link for cancelling it), the total annual cost, and `mandate_steps` for checking the payment mandate itself. Interactive docs are at `/docs`.
 
@@ -72,13 +73,15 @@ make smoke
 | Recurring-payment detection | Weekly/monthly/quarterly/yearly with annual cost, covered by pytest |
 | Stopped subscriptions | Reported as "(looks stopped, not in total)" and excluded from the total annual cost |
 | Cancellation-location guidance | Working (13 merchants from official pages; others general advice) |
+| `/explain` spoken summary | Working (English builtin; other languages via Sarvam chat patterns), covered by pytest |
+| Sarvam text-to-speech | Working (`bulbul:v4-flash`, 11 languages) |
 | Sarvam Vision integration | Planned |
 | Voice Agents integration | Planned |
 | Synthetic evaluation harness | Planned |
 
 ## Privacy
 
-Text PDFs are parsed locally. Merchant descriptors, dates, and amounts go to Sarvam. Screenshots go to Sarvam Vision as they are. Do not commit real bank statements, SMS exports, PDFs, databases, or API keys.
+Statement PDFs and SMS are analyzed locally on this server; nothing leaves it during analysis. Only when you press Explain does `/explain` send the merchant names and amounts shown on screen to Sarvam text-to-speech to create the audio. The chat model that drafts non-English sentence patterns receives only fixed English sentence patterns — never user data. There is no Vision integration yet, so no screenshots or images go anywhere. Do not commit real bank statements, SMS exports, PDFs, databases, or API keys.
 
 ## Sarvam development rule
 
