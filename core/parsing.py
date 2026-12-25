@@ -106,13 +106,13 @@ _OPENING_RE = re.compile(r"opening balance\D*([\d,]+\.\d{2})", re.IGNORECASE)
 _CREDIT_HINT_RE = re.compile(r"\b(CR|CREDIT|SALARY|REFUND|REVERSAL|INTEREST|CASHBACK|DEPOSIT)\b", re.IGNORECASE)
 
 
-def _parse_amount_cells(cells: str) -> list[tuple[Decimal, str]]:
-    """Return (signed value, DR/CR marker) per cell; a "-" cell is an empty 0."""
+def _parse_amount_cells(cells: str) -> list[tuple[Decimal | None, str]]:
+    """Return (signed value, DR/CR marker) per cell; a "-" cell is empty (None)."""
     parsed = []
     for match in _ROW_AMOUNT_RE.finditer(cells):
         raw, marker = match.group(1), (match.group(2) or "").upper()
-        value = _to_decimal(raw) if raw else Decimal(0)
-        parsed.append((value, marker or ("DR" if value < 0 else "")))
+        value = _to_decimal(raw) if raw else None
+        parsed.append((value, marker or ("DR" if value is not None and value < 0 else "")))
     return parsed
 
 
@@ -122,7 +122,7 @@ def parse_statement_text(text: str) -> list[Transaction]:
     Rows may be oldest-first or newest-first; balance comparisons run oldest-first.
     """
     opening_balance: Decimal | None = None
-    rows: list[tuple[date, str, list[tuple[Decimal, str]]]] = []
+    rows: list[tuple[date, str, list[tuple[Decimal | None, str]]]] = []
     for line in text.splitlines():
         opening = _OPENING_RE.search(line)
         if opening:
@@ -143,11 +143,11 @@ def parse_statement_text(text: str) -> list[Transaction]:
     for occurred_on, narration, amounts in rows:
         balance = amounts[-1][0] if len(amounts) >= 2 else None
         if len(amounts) >= 3:
-            withdrawal, deposit = abs(amounts[0][0]), abs(amounts[1][0])
+            withdrawal, deposit = abs(amounts[0][0] or 0), abs(amounts[1][0] or 0)
             is_debit = withdrawal > 0 and deposit == 0
             amount = withdrawal if is_debit else deposit
         else:
-            amount, marker = abs(amounts[0][0]), amounts[0][1]
+            amount, marker = abs(amounts[0][0] or 0), amounts[0][1]
             if marker:
                 is_debit = marker == "DR"
             elif balance is not None and previous_balance is not None:

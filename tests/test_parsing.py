@@ -125,3 +125,13 @@ Your OTP for login is 482913. Do not share it."""
     parsed = [(t.amount, t.merchant_descriptor) for t in parse_debit_sms(sms)]
 
     assert parsed == [(Decimal("199.00"), "NETFLIX")]
+
+
+def test_parse_statement_text_blank_balance_keeps_last_known_balance() -> None:
+    statement = """Opening Balance 1,50,000.00
+05/01/2026 NACH-DR-NETFLIX 199.00 DR -
+06/01/2026 UPI/spotify@ybl/Spotify 119.00 1,49,682.00"""
+
+    parsed = [(t.amount, t.merchant_descriptor) for t in parse_statement_text(statement)]
+
+    assert parsed == [(Decimal("199.00"), "NACH-DR-NETFLIX"), (Decimal("119.00"), "UPI/spotify@ybl/Spotify")]
