@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from pypdf.errors import DependencyError, PdfReadError
 
@@ -71,7 +72,7 @@ async def analyze_statement(request: Request) -> AnalysisResponse:
     if not pdf.startswith(b"%PDF"):
         raise HTTPException(400, "Upload a PDF file")
     try:
-        transactions = parse_statement_pdf(bytes(pdf))
+        transactions = await run_in_threadpool(parse_statement_pdf, bytes(pdf))
     except EncryptedPdfError:
         raise HTTPException(400, "Password-protected PDFs aren't supported yet; upload an unlocked copy")
     except (PdfReadError, DependencyError):
