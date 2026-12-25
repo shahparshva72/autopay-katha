@@ -62,7 +62,15 @@ def _split_messages(text: str) -> list[str]:
     blocks = [b for b in re.split(r"\n\s*\n", text) if b.strip()]
     if len(blocks) > 1:
         return [" ".join(b.split()) for b in blocks]
-    return [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    messages: list[str] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if messages and not _AMOUNT_RE.search(line):
+            messages[-1] += " " + line
+        else:
+            messages.append(line)
+    return [" ".join(m.split()) for m in messages]
 
 
 def parse_debit_sms(text: str) -> list[Transaction]:

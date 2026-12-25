@@ -75,3 +75,20 @@ def test_parse_statement_pdf(tmp_path) -> None:
     assert [t.amount for t in transactions] == [Decimal("199.00"), Decimal("119.00"), Decimal("99.00")]
     assert {t.source for t in transactions} == {"statement_pdf"}
     assert parse_statement_pdf(path.read_bytes()) == transactions
+
+
+def test_parse_debit_sms_single_multiline_message() -> None:
+    sms = "Sent Rs.299.00\nFrom HDFC Bank A/C *1234\nTo YOUTUBE PREMIUM\nOn 06/01/26\nRef 123456789012"
+
+    [transaction] = parse_debit_sms(sms)
+
+    assert (transaction.amount, transaction.merchant_descriptor) == (Decimal("299.00"), "YOUTUBE PREMIUM")
+
+
+def test_parse_debit_sms_one_message_per_line() -> None:
+    sms = (
+        "Rs.199.00 debited from A/c **1234 on 05-01-26 to VPA netflix@ybl. Not you? Call 1800.\n"
+        "INR 649.00 debited from a/c **1234 on 05-Jan-26 for NACH/ECS - SPOTIFY. Avl Bal INR 10,000.00"
+    )
+
+    assert [t.amount for t in parse_debit_sms(sms)] == [Decimal("199.00"), Decimal("649.00")]
