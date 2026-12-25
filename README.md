@@ -25,7 +25,7 @@ flowchart LR
 ## Setup
 
 ```bash
-make setup
+make setup  # uv sync — install uv first if needed: https://docs.astral.sh/uv/
 cp .env.example .env
 # Add your Sarvam key to .env before running make smoke.
 ```
