@@ -96,3 +96,18 @@ def test_analyze_statement_rejects_large_pdf(monkeypatch) -> None:
     )
 
     assert response.status_code == 413
+
+
+def test_analyze_statement_rejects_aes_encrypted_pdf_as_password_protected(monkeypatch) -> None:
+    import pypdf
+    from pypdf.errors import DependencyError
+
+    def aes_reader(*args, **kwargs):
+        raise DependencyError("cryptography>=3.1 is required for AES algorithm")
+
+    monkeypatch.setattr(pypdf, "PdfReader", aes_reader)
+
+    response = client.post("/analyze/statement", content=_pdf(STATEMENT), headers={"Content-Type": "application/pdf"})
+
+    assert response.status_code == 400
+    assert "Password-protected" in response.json()["detail"]

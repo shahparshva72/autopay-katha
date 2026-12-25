@@ -181,9 +181,14 @@ class EncryptedPdfError(ValueError):
 
 def extract_pdf_text(pdf: str | Path | bytes) -> str:
     from pypdf import PdfReader
+    from pypdf.errors import DependencyError
 
-    reader = PdfReader(BytesIO(pdf) if isinstance(pdf, bytes) else pdf)
-    if reader.is_encrypted and not reader.decrypt(""):
+    try:
+        reader = PdfReader(BytesIO(pdf) if isinstance(pdf, bytes) else pdf)
+        locked = reader.is_encrypted and not reader.decrypt("")
+    except DependencyError as error:  # AES-encrypted; pypdf needs `cryptography` to open it
+        raise EncryptedPdfError("PDF is AES-encrypted") from error
+    if locked:
         raise EncryptedPdfError("PDF is password-protected")
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
