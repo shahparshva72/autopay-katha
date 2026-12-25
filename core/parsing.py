@@ -59,17 +59,18 @@ def _extract_merchant(message: str) -> str | None:
 
 
 def _split_messages(text: str) -> list[str]:
-    blocks = [b for b in re.split(r"\n\s*\n", text) if b.strip()]
-    if len(blocks) > 1:
-        return [" ".join(b.split()) for b in blocks]
+    """Blank lines always separate messages; within a block, a line with an amount starts a new one."""
     messages: list[str] = []
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        if messages and not _AMOUNT_RE.search(line) and not _SKIP_RE.search(line):
-            messages[-1] += " " + line
-        else:
-            messages.append(line)
+    for block in re.split(r"\n\s*\n", text):
+        block_messages: list[str] = []
+        for line in block.splitlines():
+            if not line.strip():
+                continue
+            if block_messages and not _AMOUNT_RE.search(line) and not _SKIP_RE.search(line):
+                block_messages[-1] += " " + line
+            else:
+                block_messages.append(line)
+        messages += block_messages
     return [" ".join(m.split()) for m in messages]
 
 
