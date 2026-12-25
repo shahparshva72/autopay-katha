@@ -6,6 +6,7 @@ from fpdf import FPDF
 from fpdf.enums import EncryptionMethod
 
 import tools.main
+from core.cancellation import MANDATE_STEPS
 from tools.main import app
 
 client = TestClient(app)
@@ -57,9 +58,19 @@ def test_analyze_sms() -> None:
                 "annual_cost": "2388.00",
                 "last_charged_on": "2026-02-05",
                 "occurrences": 2,
+                "active": True,
+                "cancellation": {
+                    "steps": [
+                        "Sign in at netflix.com/cancelplan, select Cancel, then Finish Cancellation.",
+                        "If there is no cancel option, cancel with the partner that bills you (see your Account page).",
+                    ],
+                    "url": "https://help.netflix.com/en/node/407",
+                    "verified": True,
+                },
             }
         ],
         "total_annual_cost": "2388.00",
+        "mandate_steps": list(MANDATE_STEPS),
     }
 
 
@@ -155,3 +166,56 @@ def test_analyze_statement_rejects_long_password_without_echoing_it() -> None:
 
     assert response.status_code == 400
     assert "xxxx" not in response.text
+
+
+def test_analyze_sms_rejects_non_utf8_body() -> None:
+    response = client.post(
+        "/analyze/sms", content=b'{"text": "\xff\xfe"}', headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 400
+    assert "UTF-8" in response.json()["detail"]
+
+
+def test_analyze_sms_huge_amounts_do_not_error() -> None:
+    big = "9" * 30 + ".00"
+    lines = [f"Rs {big} debited from A/c XX1 on 05-0{month}-26 to NETFLIX. Ref {month}" for month in (1, 2)]
+    text = "\n\n".join(lines)
+
+    response = client.post("/analyze/sms", json={"text": text})
+
+    assert response.status_code == 200
+    assert response.json()["recurring"] == []
+
+
+def test_analyze_statement_hostile_pdf_is_400_not_500() -> None:
+    pdf = bytearray(_pdf(STATEMENT))
+    idx = bytes(pdf).find(b"FlateDecode")
+    if idx >= 0:
+        pdf[idx] = ord("X")
+    response = client.post(
+        "/analyze/statement", content=bytes(pdf), headers={"Content-Type": "application/pdf"}
+    )
+
+    assert response.status_code == 400
+
+
+def test_total_annual_cost_excludes_stopped_payments() -> None:
+    text = (
+        "Rs 199.00 debited from A/c XX1 on 05-01-26 to NETFLIX. Ref 1\n\n"
+        "Rs 199.00 debited from A/c XX1 on 05-02-26 to NETFLIX. Ref 2\n\n"
+        "Rs 10.00 debited from A/c XX1 on 05-03-26 to SHOP. Ref 3\n\n"
+        "Rs 10.00 debited from A/c XX1 on 30-03-26 to SHOP. Ref 4\n\n"
+        "Rs 5.00 debited from A/c XX1 on 01-04-26 to RANDOMSTORE. Ref 5"
+    )
+
+    response = client.post("/analyze/sms", json={"text": text})
+
+    assert response.status_code == 200
+    body = response.json()
+    by_merchant = {p["merchant"]: p for p in body["recurring"]}
+    assert by_merchant["Netflix"]["active"] is False
+    assert by_merchant["Shop"]["active"] is True
+    from decimal import Decimal
+
+    assert Decimal(body["total_annual_cost"]) == Decimal("120.00")

@@ -12,6 +12,9 @@ from pathlib import Path
 
 from core.models import Transaction
 
+MAX_AMOUNT = Decimal("1000000000")
+MAX_LINE_CHARS = 2000
+
 _MONTHS = "JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC"
 DATE_PATTERN = (
     r"\d{4}-\d{2}-\d{2}"
@@ -19,9 +22,10 @@ DATE_PATTERN = (
     rf"|\d{{1,2}}[- ]?(?:{_MONTHS})[A-Z]*[- ,]?\s?\d{{2,4}}"
 )
 _DATE_RE = re.compile(rf"\b({DATE_PATTERN})\b", re.IGNORECASE)
-_AMOUNT_RE = re.compile(r"(?:RS\.?|INR|₹)\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE)
+_AMOUNT_RE = re.compile(r"(?:RS\.?|INR|₹)\s*(\d[\d,]*(?:\.\d{1,2})?)", re.IGNORECASE)
 _DEBIT_RE = re.compile(r"\b(debited|debit|spent|sent|paid|withdrawn|deducted|charged)\b", re.IGNORECASE)
 _SKIP_RE = re.compile(r"\b(will be debited|to be debited|is due|due on|OTP|requested)\b", re.IGNORECASE)
+_REVERSAL_RE = re.compile(r"\b(reversed|reversal|refunded)\b|\brefund of\b", re.IGNORECASE)
 _MERCHANT_KEYWORDS = ("VPA", "towards", "at", "to", "Info:?", "for")
 _MERCHANT_STOP = (
     r"(?=\s+on\b|\s+via\b|\s+using\b|\s+Ref|\s+UPI\b|\s*\(|\.\s|\.$|;|\s+Avl|\s+Available"
@@ -78,7 +82,7 @@ def parse_debit_sms(text: str) -> list[Transaction]:
     """Parse one or more debit SMS messages (blank-line or line separated)."""
     transactions = []
     for message in _split_messages(text):
-        if not _DEBIT_RE.search(message) or _SKIP_RE.search(message):
+        if not _DEBIT_RE.search(message) or _SKIP_RE.search(message) or _REVERSAL_RE.search(message):
             continue
         amount_match = _AMOUNT_RE.search(message)
         date_match = _DATE_RE.search(message)
@@ -88,10 +92,13 @@ def parse_debit_sms(text: str) -> list[Transaction]:
         occurred_on = parse_date(date_match.group(1))
         if occurred_on is None:
             continue
+        amount = _to_decimal(amount_match.group(1))
+        if amount > MAX_AMOUNT:
+            continue
         transactions.append(
             Transaction(
                 occurred_on=occurred_on,
-                amount=_to_decimal(amount_match.group(1)),
+                amount=amount,
                 currency="INR",
                 merchant_descriptor=merchant,
                 source="sms",
@@ -100,10 +107,35 @@ def parse_debit_sms(text: str) -> list[Transaction]:
     return transactions
 
 
-_AMOUNT_CELL = r"(?:-?[\d,]+\.\d{2}(?:\s*(?:CR|DR))?|-)"
-_ROW_RE = re.compile(rf"^\s*({DATE_PATTERN})\s+(.*?)\s+((?:{_AMOUNT_CELL}\s*)+)$", re.IGNORECASE)
-_ROW_AMOUNT_RE = re.compile(r"(-?[\d,]+\.\d{2})\s*(CR|DR)?|-", re.IGNORECASE)
-_OPENING_RE = re.compile(r"opening balance\D*([\d,]+\.\d{2})", re.IGNORECASE)
+_AMOUNT_CELL = r"(?:-?\d[\d,]*\.\d{2}(?:\s*(?:CR|DR))?|-)"
+_ROW_HEAD_RE = re.compile(rf"^\s*({DATE_PATTERN})\s+(.*)$", re.IGNORECASE)
+_AMOUNT_CELL_FULLMATCH_RE = re.compile(_AMOUNT_CELL, re.IGNORECASE)
+_NUMBER_TOKEN_RE = re.compile(r"-?\d[\d,]*\.\d{2}")
+
+
+def _split_row_cells(rest: str) -> tuple[str, str] | None:
+    """Split a row tail into (narration, cells): walk tokens from the end, taking amount cells."""
+    tokens = rest.split()
+    end = len(tokens)
+    while end > 0:
+        token = tokens[end - 1]
+        if _AMOUNT_CELL_FULLMATCH_RE.fullmatch(token):
+            end -= 1
+        elif (
+            token.upper() in {"CR", "DR"}
+            and end >= 2
+            and _NUMBER_TOKEN_RE.fullmatch(tokens[end - 2])
+        ):
+            end -= 2
+        else:
+            break
+    if end == len(tokens):
+        return None
+    return " ".join(tokens[:end]), " ".join(tokens[end:])
+
+
+_ROW_AMOUNT_RE = re.compile(r"(-?\d[\d,]*\.\d{2})\s*(CR|DR)?|-", re.IGNORECASE)
+_OPENING_RE = re.compile(r"opening balance\D*(\d[\d,]*\.\d{2})", re.IGNORECASE)
 _CREDIT_HINT_RE = re.compile(r"\b(CR|CREDIT|SALARY|REFUND|REVERSAL|INTEREST|CASHBACK|DEPOSIT)\b", re.IGNORECASE)
 
 
@@ -125,18 +157,24 @@ def parse_statement_text(text: str) -> list[Transaction]:
     opening_balance: Decimal | None = None
     rows: list[tuple[date, str, list[tuple[Decimal | None, str]]]] = []
     for line in text.splitlines():
+        if len(line) > MAX_LINE_CHARS:
+            continue
         opening = _OPENING_RE.search(line)
         if opening:
             if opening_balance is None:
                 opening_balance = _to_decimal(opening.group(1))
             continue
-        row = _ROW_RE.match(line)
+        row = _ROW_HEAD_RE.match(line)
         if not row:
             continue
         occurred_on = parse_date(row.group(1))
         if occurred_on is None:
             continue
-        rows.append((occurred_on, row.group(2).strip(), _parse_amount_cells(row.group(3))))
+        split = _split_row_cells(row.group(2))
+        if split is None:
+            continue
+        narration, cells = split
+        rows.append((occurred_on, narration, _parse_amount_cells(cells)))
     if len(rows) > 1 and rows[0][0] > rows[-1][0]:
         rows.reverse()
 
@@ -161,7 +199,7 @@ def parse_statement_text(text: str) -> list[Transaction]:
                 is_debit = not _CREDIT_HINT_RE.search(narration)
         if balance is not None:
             previous_balance = balance
-        if not is_debit or amount <= 0:
+        if not is_debit or amount <= 0 or amount > MAX_AMOUNT:
             continue
         transactions.append(
             Transaction(

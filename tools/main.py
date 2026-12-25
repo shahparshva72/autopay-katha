@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -10,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 from pypdf.errors import DependencyError, PdfReadError
 
+from core.cancellation import MANDATE_STEPS
 from core.detection import detect_recurring_payments
 from core.models import RecurringPayment, Transaction
 from core.parsing import EncryptedPdfError, parse_debit_sms, parse_statement_pdf
@@ -19,6 +21,8 @@ MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_SMS_CHARS = 200_000
 MAX_PDF_PASSWORD_CHARS = 1024
 MAX_SMS_BYTES = 1024 * 1024
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Autopay Katha Tools")
 
@@ -33,6 +37,7 @@ class AnalysisResponse(BaseModel):
     last_debit_on: date | None
     recurring: list[RecurringPayment]
     total_annual_cost: Decimal
+    mandate_steps: list[str]
 
 
 def _analyze(transactions: list[Transaction]) -> AnalysisResponse:
@@ -43,7 +48,8 @@ def _analyze(transactions: list[Transaction]) -> AnalysisResponse:
         first_debit_on=min(dates, default=None),
         last_debit_on=max(dates, default=None),
         recurring=recurring,
-        total_annual_cost=sum((p.annual_cost for p in recurring), Decimal("0.00")),
+        total_annual_cost=sum((p.annual_cost for p in recurring if p.active), Decimal("0.00")),
+        mandate_steps=list(MANDATE_STEPS),
     )
 
 
@@ -74,6 +80,10 @@ async def _read_body(request: Request, max_bytes: int, too_large: str) -> bytes:
 )
 async def analyze_sms(request: Request) -> AnalysisResponse:
     body = await _read_body(request, MAX_SMS_BYTES, "SMS text is too long")
+    try:
+        body.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(400, "Body must be UTF-8") from None
     try:
         sms = SmsRequest.model_validate_json(body)
     except ValidationError as error:
@@ -107,4 +117,7 @@ async def analyze_statement(
         raise HTTPException(400, "This PDF is password-protected; enter its password and try again")
     except (PdfReadError, DependencyError):
         raise HTTPException(400, "Couldn't read this PDF")
-    return _analyze(transactions)
+    except Exception as error:
+        logger.warning("PDF parsing failed with %s", type(error).__name__)
+        raise HTTPException(400, "Couldn't read this PDF") from None
+    return await run_in_threadpool(_analyze, transactions)

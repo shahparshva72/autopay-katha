@@ -56,3 +56,30 @@ def test_ignores_irregular_spending() -> None:
     ]
 
     assert detect_recurring_payments(transactions) == []
+
+
+def test_active_at_cadence_boundary() -> None:
+    charges = [
+        debit(date(2026, 1, 5), "199.00", "NACH-DR-NETFLIX"),
+        debit(date(2026, 2, 5), "199.00", "NACH-DR-NETFLIX"),
+    ]
+    # monthly max 35 + 7 = 42 days after 2026-02-05 -> 2026-03-19 still active
+    reference_active = debit(date(2026, 3, 19), "10.00", "SHOP")
+    [payment] = detect_recurring_payments(charges + [reference_active])
+    assert payment.active is True
+    reference_inactive = debit(date(2026, 3, 20), "10.00", "SHOP")
+    [payment] = detect_recurring_payments(charges + [reference_inactive])
+    assert payment.active is False
+
+
+def test_active_sorts_before_inactive() -> None:
+    transactions = [
+        debit(date(2026, 1, 5), "199.00", "NACH-DR-NETFLIX"),
+        debit(date(2026, 2, 5), "199.00", "NACH-DR-NETFLIX"),
+        debit(date(2026, 3, 1), "10.00", "SPOTIFY"),
+        debit(date(2026, 3, 30), "10.00", "SPOTIFY"),
+        debit(date(2026, 4, 1), "5.00", "SHOP"),
+    ]
+    payments = detect_recurring_payments(transactions)
+    assert [(p.merchant, p.active) for p in payments][0][1] is True
+    assert [p.active for p in payments] == sorted((p.active for p in payments), reverse=True)
