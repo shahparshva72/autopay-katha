@@ -1,13 +1,156 @@
-"""Input parsing boundary.
+"""Input parsing.
 
-Implementations must parse text locally before any merchant descriptors, dates,
-or amounts are sent to Sarvam-powered features.
+Everything here runs locally. Parsers return debits only; credits, balance
+lines and future-debit reminders are skipped.
 """
 
+import re
+from datetime import date, datetime
+from decimal import Decimal
+from io import BytesIO
+from pathlib import Path
 
-def parse_statement_pdf() -> None:
-    raise NotImplementedError("PDF parsing is planned but not implemented")
+from core.models import Transaction
+
+_MONTHS = "JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC"
+DATE_PATTERN = (
+    r"\d{4}-\d{2}-\d{2}"
+    r"|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
+    rf"|\d{{1,2}}[- ]?(?:{_MONTHS})[A-Z]*[- ,]?\s?\d{{2,4}}"
+)
+_DATE_RE = re.compile(rf"\b({DATE_PATTERN})\b", re.IGNORECASE)
+_AMOUNT_RE = re.compile(r"(?:RS\.?|INR|₹)\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE)
+_DEBIT_RE = re.compile(r"\b(debited|debit|spent|sent|paid|withdrawn|deducted|charged)\b", re.IGNORECASE)
+_SKIP_RE = re.compile(r"\b(will be debited|to be debited|is due|due on|OTP|requested)\b", re.IGNORECASE)
+_MERCHANT_KEYWORDS = ("VPA", "towards", "at", "to", "Info:?", "for")
+_MERCHANT_STOP = (
+    r"(?=\s+on\b|\s+via\b|\s+using\b|\s+Ref|\s+UPI\b|\s*\(|\.\s|\.$|;|\s+Avl|\s+Available"
+    r"|\s+Not you|\s+If not|\s+Bal\b|\s+from\b|$)"
+)
 
 
-def parse_debit_sms() -> None:
-    raise NotImplementedError("SMS parsing is planned but not implemented")
+def parse_date(text: str) -> date | None:
+    raw = re.sub(r"[\s,]+", " ", text.strip().upper()).replace("SEPT", "SEP")
+    raw = re.sub(r"(\d)([A-Z])", r"\1 \2", raw)
+    raw = re.sub(r"([A-Z])(\d)", r"\1 \2", raw)
+    raw = re.sub(r"[-/. ]+", "-", raw)
+    formats = ("%Y-%m-%d", "%d-%m-%Y", "%d-%m-%y", "%d-%b-%Y", "%d-%b-%y", "%d-%B-%Y", "%d-%B-%y")
+    for fmt in formats:
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _to_decimal(raw: str) -> Decimal:
+    return Decimal(raw.replace(",", ""))
+
+
+def _extract_merchant(message: str) -> str | None:
+    for keyword in _MERCHANT_KEYWORDS:
+        pattern = rf"\b{keyword}\s+(.+?){_MERCHANT_STOP}"
+        for match in re.finditer(pattern, message, re.IGNORECASE):
+            candidate = match.group(1).strip(" -:")
+            if not candidate or re.match(r"(RS\.?|INR|₹|\d|your\b|a/?c\b)", candidate, re.IGNORECASE):
+                continue
+            return candidate
+    return None
+
+
+def _split_messages(text: str) -> list[str]:
+    blocks = [b for b in re.split(r"\n\s*\n", text) if b.strip()]
+    if len(blocks) > 1:
+        return [" ".join(b.split()) for b in blocks]
+    return [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+
+
+def parse_debit_sms(text: str) -> list[Transaction]:
+    """Parse one or more debit SMS messages (blank-line or line separated)."""
+    transactions = []
+    for message in _split_messages(text):
+        if not _DEBIT_RE.search(message) or _SKIP_RE.search(message):
+            continue
+        amount_match = _AMOUNT_RE.search(message)
+        date_match = _DATE_RE.search(message)
+        merchant = _extract_merchant(message)
+        if not (amount_match and date_match and merchant):
+            continue
+        occurred_on = parse_date(date_match.group(1))
+        if occurred_on is None:
+            continue
+        transactions.append(
+            Transaction(
+                occurred_on=occurred_on,
+                amount=_to_decimal(amount_match.group(1)),
+                currency="INR",
+                merchant_descriptor=merchant,
+                source="sms",
+            )
+        )
+    return transactions
+
+
+_ROW_RE = re.compile(rf"^\s*({DATE_PATTERN})\s+(.*?)\s+((?:[\d,]+\.\d{{2}}\s*(?:CR|DR)?\s*)+)$", re.IGNORECASE)
+_ROW_AMOUNT_RE = re.compile(r"([\d,]+\.\d{2})\s*(CR|DR)?", re.IGNORECASE)
+_OPENING_RE = re.compile(r"opening balance\D*([\d,]+\.\d{2})", re.IGNORECASE)
+_CREDIT_HINT_RE = re.compile(r"\b(CR|CREDIT|SALARY|REFUND|REVERSAL|INTEREST|CASHBACK|DEPOSIT)\b", re.IGNORECASE)
+
+
+def parse_statement_text(text: str) -> list[Transaction]:
+    """Parse statement rows shaped like: date, narration, amount(s), balance."""
+    transactions = []
+    previous_balance: Decimal | None = None
+    for line in text.splitlines():
+        opening = _OPENING_RE.search(line)
+        if opening:
+            previous_balance = _to_decimal(opening.group(1))
+            continue
+        row = _ROW_RE.match(line)
+        if not row:
+            continue
+        occurred_on = parse_date(row.group(1))
+        if occurred_on is None:
+            continue
+        narration = row.group(2).strip()
+        amounts = [(_to_decimal(a), (m or "").upper()) for a, m in _ROW_AMOUNT_RE.findall(row.group(3))]
+
+        balance = amounts[-1][0] if len(amounts) >= 2 else None
+        if len(amounts) >= 3:
+            withdrawal, deposit = amounts[0][0], amounts[1][0]
+            is_debit = withdrawal > 0 and deposit == 0
+            amount = withdrawal if is_debit else deposit
+        else:
+            amount, marker = amounts[0]
+            if marker:
+                is_debit = marker == "DR"
+            elif balance is not None and previous_balance is not None:
+                is_debit = balance < previous_balance
+            else:
+                is_debit = not _CREDIT_HINT_RE.search(narration)
+        if balance is not None:
+            previous_balance = balance
+        if not is_debit or amount <= 0:
+            continue
+        transactions.append(
+            Transaction(
+                occurred_on=occurred_on,
+                amount=amount,
+                currency="INR",
+                merchant_descriptor=narration,
+                source="statement_pdf",
+            )
+        )
+    return transactions
+
+
+def extract_pdf_text(pdf: str | Path | bytes) -> str:
+    from pypdf import PdfReader
+
+    reader = PdfReader(BytesIO(pdf) if isinstance(pdf, bytes) else pdf)
+    return "\n".join(page.extract_text() or "" for page in reader.pages)
+
+
+def parse_statement_pdf(pdf: str | Path | bytes) -> list[Transaction]:
+    """Parse a text-based (not scanned) bank statement PDF."""
+    return parse_statement_text(extract_pdf_text(pdf))
