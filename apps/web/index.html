@@ -88,7 +88,7 @@
       }
       .dropzone.dragover { border-color: var(--accent); color: var(--accent); }
       .dropzone .filename { display: block; margin-top: 0.4rem; color: var(--text); font-weight: 600; word-break: break-all; }
-      input[type="password"], textarea {
+      input[type="password"], textarea, select {
         width: 100%;
         font: inherit;
         color: var(--text);
@@ -193,7 +193,7 @@
       <header>
         <h1>Autopay Katha</h1>
         <p class="promise">Find the recurring payments hiding in your bank statement or debit SMS, and what they cost you each year.</p>
-        <p class="privacy">Your statement and SMS are processed on this server only; nothing is sent to an AI service. Autopay Katha never cancels a payment for you.</p>
+        <p class="privacy">Your statement and SMS are analyzed on this server. Nothing goes to an AI service unless you press Explain. Autopay Katha never cancels a payment for you.</p>
       </header>
 
       <div id="alert" class="alert" role="alert" aria-live="assertive" hidden></div>
@@ -241,6 +241,32 @@
           <div class="tile"><div class="value" id="tile-total"></div><div class="label">Total per year</div></div>
           <div class="tile"><div class="value" id="tile-monthly"></div><div class="label">Average per month</div></div>
           <div class="tile"><div class="value" id="tile-count"></div><div class="label">Active recurring payments</div></div>
+        </div>
+        <div id="explain" class="card" hidden>
+          <h2>Hear it in your language</h2>
+          <div class="actions" style="margin-top:0">
+            <label for="explain-lang" style="margin-top:0">Language
+              <select id="explain-lang">
+                <option value="hi-IN" selected>Hindi</option>
+                <option value="en-IN">English</option>
+                <option value="bn-IN">Bengali</option>
+                <option value="ta-IN">Tamil</option>
+                <option value="te-IN">Telugu</option>
+                <option value="mr-IN">Marathi</option>
+                <option value="gu-IN">Gujarati</option>
+                <option value="kn-IN">Kannada</option>
+                <option value="ml-IN">Malayalam</option>
+                <option value="pa-IN">Punjabi</option>
+                <option value="od-IN">Odia</option>
+              </select>
+            </label>
+            <button type="button" class="secondary" id="explain-button">Explain</button>
+          </div>
+          <p class="privacy">Clicking Explain sends the merchant names and amounts shown above to Sarvam AI to create the audio. Merchant names from transfers can include people's names.</p>
+          <p id="explain-status" class="status" role="status" hidden></p>
+          <p id="explain-error" class="unverified" role="alert" hidden></p>
+          <p id="explain-text" lang="hi-IN" hidden></p>
+          <audio id="explain-audio" controls hidden></audio>
         </div>
         <div id="active-list"></div>
         <div id="stopped-group" class="stopped-group" hidden>
@@ -348,6 +374,20 @@
           status.textContent = "Analyzing…";
         }
       }
+      let analysisCounter = 0;
+      let lastPayments = [];
+
+      function clearExplain() {
+        $("explain").hidden = true;
+        $("explain-status").hidden = true;
+        $("explain-error").hidden = true;
+        $("explain-text").hidden = true;
+        $("explain-text").textContent = "";
+        $("explain-audio").hidden = true;
+        $("explain-audio").removeAttribute("src");
+        $("explain-button").disabled = false;
+      }
+
       function clearResults() {
         results.hidden = true;
         status.hidden = true;
@@ -356,6 +396,8 @@
         $("stopped-group").hidden = true;
         $("mandate").hidden = true;
         $("mandate-steps").replaceChildren();
+        lastPayments = [];
+        clearExplain();
       }
 
       function fact(label, value) {
@@ -445,10 +487,14 @@
           $("mandate-steps").append(li);
         }
         $("mandate").hidden = false;
+        clearExplain();
+        lastPayments = data.recurring;
+        $("explain").hidden = data.recurring.length === 0;
         results.hidden = false;
       }
 
       async function analyze(url, options) {
+        analysisCounter += 1;
         clearError();
         clearResults();
         setLoading(true);
@@ -469,6 +515,60 @@
           setLoading(false);
         }
       }
+
+      $("explain-button").addEventListener("click", async () => {
+        const analysis = analysisCounter;
+        const language = $("explain-lang").value;
+        const button = $("explain-button");
+        button.disabled = true;
+        $("explain-error").hidden = true;
+        $("explain-text").hidden = true;
+        $("explain-audio").hidden = true;
+        $("explain-status").hidden = false;
+        $("explain-status").textContent = "Creating the audio…";
+        try {
+          const response = await fetch("/explain", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              language,
+              payments: lastPayments.map((p) => ({
+                merchant: p.merchant,
+                cadence: p.cadence,
+                amount: String(p.amount),
+                annual_cost: String(p.annual_cost),
+                active: p.active,
+              })),
+            }),
+          });
+          const data = await response.json();
+          if (analysis !== analysisCounter || language !== $("explain-lang").value) return;
+          if (!response.ok) {
+            const detail = typeof data.detail === "string" ? data.detail : "Couldn't create the explanation.";
+            $("explain-error").textContent = detail;
+            $("explain-error").hidden = false;
+            return;
+          }
+          $("explain-status").hidden = true;
+          const text = $("explain-text");
+          text.textContent = data.text;
+          text.lang = data.language;
+          text.hidden = false;
+          const audio = $("explain-audio");
+          audio.src = `data:audio/mpeg;base64,${data.audio}`;
+          audio.hidden = false;
+          audio.play().catch(() => {});
+        } catch {
+          if (analysis !== analysisCounter) return;
+          $("explain-error").textContent = "Couldn't reach the server.";
+          $("explain-error").hidden = false;
+        } finally {
+          if (analysis === analysisCounter) {
+            $("explain-status").hidden = true;
+            button.disabled = false;
+          }
+        }
+      });
 
       $("pdf-form").addEventListener("submit", (event) => {
         event.preventDefault();
