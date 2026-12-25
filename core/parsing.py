@@ -174,10 +174,16 @@ def parse_statement_text(text: str) -> list[Transaction]:
     return transactions
 
 
+class EncryptedPdfError(ValueError):
+    pass
+
+
 def extract_pdf_text(pdf: str | Path | bytes) -> str:
     from pypdf import PdfReader
 
     reader = PdfReader(BytesIO(pdf) if isinstance(pdf, bytes) else pdf)
+    if reader.is_encrypted and not reader.decrypt(""):
+        raise EncryptedPdfError("PDF is password-protected")
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
