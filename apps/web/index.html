@@ -78,11 +78,13 @@
 
       function render(data) {
         const range = data.first_debit_on ? ` between ${data.first_debit_on} and ${data.last_debit_on}` : "";
+        const debits = `${data.debits_found} ${data.debits_found === 1 ? "debit" : "debits"}`;
         if (!data.recurring.length) {
-          show(`Found ${data.debits_found} debits${range}, but no recurring payments.`);
+          show(`Found ${debits}${range}, but no recurring payments.`);
           return;
         }
-        show(`Found ${data.debits_found} debits${range}; ${data.recurring.length} look recurring.`);
+        const count = data.recurring.length;
+        show(`Found ${debits}${range}; ${count} ${count === 1 ? "payment looks" : "payments look"} recurring.`);
         for (const p of data.recurring) {
           const tr = document.createElement("tr");
           const cells = [
