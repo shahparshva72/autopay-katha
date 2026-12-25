@@ -99,10 +99,21 @@ def parse_debit_sms(text: str) -> list[Transaction]:
     return transactions
 
 
-_ROW_RE = re.compile(rf"^\s*({DATE_PATTERN})\s+(.*?)\s+((?:[\d,]+\.\d{{2}}\s*(?:CR|DR)?\s*)+)$", re.IGNORECASE)
-_ROW_AMOUNT_RE = re.compile(r"([\d,]+\.\d{2})\s*(CR|DR)?", re.IGNORECASE)
+_AMOUNT_CELL = r"(?:-?[\d,]+\.\d{2}(?:\s*(?:CR|DR))?|-)"
+_ROW_RE = re.compile(rf"^\s*({DATE_PATTERN})\s+(.*?)\s+((?:{_AMOUNT_CELL}\s*)+)$", re.IGNORECASE)
+_ROW_AMOUNT_RE = re.compile(r"(-?[\d,]+\.\d{2})\s*(CR|DR)?|-", re.IGNORECASE)
 _OPENING_RE = re.compile(r"opening balance\D*([\d,]+\.\d{2})", re.IGNORECASE)
 _CREDIT_HINT_RE = re.compile(r"\b(CR|CREDIT|SALARY|REFUND|REVERSAL|INTEREST|CASHBACK|DEPOSIT)\b", re.IGNORECASE)
+
+
+def _parse_amount_cells(cells: str) -> list[tuple[Decimal, str]]:
+    """Return (signed value, DR/CR marker) per cell; a "-" cell is an empty 0."""
+    parsed = []
+    for match in _ROW_AMOUNT_RE.finditer(cells):
+        raw, marker = match.group(1), (match.group(2) or "").upper()
+        value = _to_decimal(raw) if raw else Decimal(0)
+        parsed.append((value, marker or ("DR" if value < 0 else "")))
+    return parsed
 
 
 def parse_statement_text(text: str) -> list[Transaction]:
@@ -121,15 +132,15 @@ def parse_statement_text(text: str) -> list[Transaction]:
         if occurred_on is None:
             continue
         narration = row.group(2).strip()
-        amounts = [(_to_decimal(a), (m or "").upper()) for a, m in _ROW_AMOUNT_RE.findall(row.group(3))]
+        amounts = _parse_amount_cells(row.group(3))
 
         balance = amounts[-1][0] if len(amounts) >= 2 else None
         if len(amounts) >= 3:
-            withdrawal, deposit = amounts[0][0], amounts[1][0]
+            withdrawal, deposit = abs(amounts[0][0]), abs(amounts[1][0])
             is_debit = withdrawal > 0 and deposit == 0
             amount = withdrawal if is_debit else deposit
         else:
-            amount, marker = amounts[0]
+            amount, marker = abs(amounts[0][0]), amounts[0][1]
             if marker:
                 is_debit = marker == "DR"
             elif balance is not None and previous_balance is not None:
