@@ -111,3 +111,17 @@ def test_analyze_statement_rejects_aes_encrypted_pdf_as_password_protected(monke
 
     assert response.status_code == 400
     assert "Password-protected" in response.json()["detail"]
+
+
+def test_analyze_sms_rejects_large_body(monkeypatch) -> None:
+    monkeypatch.setattr(tools.main, "MAX_SMS_BYTES", 100)
+
+    response = client.post("/analyze/sms", json={"text": SMS})
+
+    assert response.status_code == 413
+
+
+def test_analyze_sms_rejects_invalid_json() -> None:
+    response = client.post("/analyze/sms", content=b"not json", headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 422

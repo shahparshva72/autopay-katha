@@ -3,9 +3,10 @@ from decimal import Decimal
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from pypdf.errors import DependencyError, PdfReadError
 
 from core.detection import detect_recurring_payments
@@ -15,6 +16,7 @@ from core.parsing import EncryptedPdfError, parse_debit_sms, parse_statement_pdf
 WEB_INDEX = Path(__file__).resolve().parent.parent / "apps" / "web" / "index.html"
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_SMS_CHARS = 200_000
+MAX_SMS_BYTES = 1024 * 1024
 
 app = FastAPI(title="Autopay Katha Tools")
 
@@ -53,9 +55,28 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/analyze/sms")
-def analyze_sms(request: SmsRequest) -> AnalysisResponse:
-    return _analyze(parse_debit_sms(request.text))
+async def _read_body(request: Request, max_bytes: int, too_large: str) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > max_bytes:
+            raise HTTPException(413, too_large)
+    return bytes(body)
+
+
+@app.post(
+    "/analyze/sms",
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": SmsRequest.model_json_schema()}}}
+    },
+)
+async def analyze_sms(request: Request) -> AnalysisResponse:
+    body = await _read_body(request, MAX_SMS_BYTES, "SMS text is too long")
+    try:
+        sms = SmsRequest.model_validate_json(body)
+    except ValidationError as error:
+        raise RequestValidationError(error.errors(include_url=False, include_context=False)) from error
+    return await run_in_threadpool(lambda: _analyze(parse_debit_sms(sms.text)))
 
 
 @app.post(
@@ -64,15 +85,11 @@ def analyze_sms(request: SmsRequest) -> AnalysisResponse:
 )
 async def analyze_statement(request: Request) -> AnalysisResponse:
     """Body is the raw PDF bytes (Content-Type: application/pdf)."""
-    pdf = bytearray()
-    async for chunk in request.stream():
-        pdf += chunk
-        if len(pdf) > MAX_PDF_BYTES:
-            raise HTTPException(413, f"PDF is larger than {MAX_PDF_BYTES // (1024 * 1024)} MB")
+    pdf = await _read_body(request, MAX_PDF_BYTES, f"PDF is larger than {MAX_PDF_BYTES // (1024 * 1024)} MB")
     if not pdf.startswith(b"%PDF"):
         raise HTTPException(400, "Upload a PDF file")
     try:
-        transactions = await run_in_threadpool(parse_statement_pdf, bytes(pdf))
+        transactions = await run_in_threadpool(parse_statement_pdf, pdf)
     except EncryptedPdfError:
         raise HTTPException(400, "Password-protected PDFs aren't supported yet; upload an unlocked copy")
     except (PdfReadError, DependencyError):
