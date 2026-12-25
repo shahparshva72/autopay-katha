@@ -1,0 +1,5 @@
+# Planned agent configuration. No agent behavior is implemented yet.
+name: autopay-katha-agent
+status: planned
+tools_service: http://localhost:8000
+guardrail: never_cancel_on_user_behalf

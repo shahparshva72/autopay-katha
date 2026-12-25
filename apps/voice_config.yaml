@@ -1,0 +1,6 @@
+# Planned Sarvam Voice Agents configuration. No voice agent is implemented yet.
+status: planned
+language_codes:
+  - hi-IN
+  - en-IN
+guardrail: never_cancel_on_user_behalf

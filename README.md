@@ -1,2 +1,73 @@
-# autopay-katha
-Hackathon scaffold for detecting recurring payments from statements and SMS without cancelling them.
+# Autopay Katha
+
+Autopay Katha reads bank statement PDFs or debit SMS messages, finds recurring payments, shows what they cost each year, and tells users where to cancel each one — it never cancels anything itself.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Bank statement PDF\nor debit SMS] --> B[Local parsing\nand normalization]
+    B --> C[Recurring-payment detection\nand guardrails]
+    C --> D[FastAPI tools service]
+    D --> E[Web and voice agent apps]
+    E --> F[Cancel instructions\nand annual cost report]
+    G[Sarvam AI] -. planned: language, vision,\nand voice assistance .-> E
+```
+
+## Repository layout
+
+- `core/` — parsing, merchant normalization, recurring-payment detection, and guardrails; no model calls.
+- `tools/` — FastAPI service used by agents, including `/health` and the Sarvam client.
+- `apps/` — agent configuration, web UI, and voice configuration.
+- `eval/` — synthetic statement generator and scoring harness.
+- `tests/` — pytest tests.
+
+## Setup
+
+```bash
+make setup
+cp .env.example .env
+# Add your Sarvam key to .env before running make smoke.
+```
+
+Run the API:
+
+```bash
+make run
+```
+
+Run tests:
+
+```bash
+make test
+```
+
+Run one minimal Sarvam request (uses credits):
+
+```bash
+make smoke
+```
+
+## Status
+
+| Area | Status |
+| --- | --- |
+| FastAPI `/health` endpoint | Working, covered by pytest |
+| Repository scaffold | Working |
+| Sarvam client and smoke command | Implemented; smoke not yet run |
+| PDF parsing | Planned |
+| Debit SMS parsing | Planned |
+| Merchant normalization | Planned |
+| Recurring-payment detection | Planned |
+| Cancellation-location guidance | Planned |
+| Sarvam Vision integration | Planned |
+| Voice Agents integration | Planned |
+| Synthetic evaluation harness | Planned |
+
+## Privacy
+
+Text PDFs are parsed locally. Merchant descriptors, dates, and amounts go to Sarvam. Screenshots go to Sarvam Vision as they are. Do not commit real bank statements, SMS exports, PDFs, databases, or API keys.
+
+## Sarvam development rule
+
+Before writing or changing code that calls Sarvam AI, read <https://docs.sarvam.ai/api/developer-tools/build-with-ai.md> and follow its “Instructions for AI agents”. Look up every endpoint, parameter, and model ID in the docs instead of relying on memory. Use the official `sarvamai` SDK and read the key from `SARVAM_API_KEY`.

@@ -1,0 +1,11 @@
+.env
+*.db
+*.pdf
+data/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+*.py[cod]
+.DS_Store
