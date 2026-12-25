@@ -500,7 +500,8 @@
         setLoading(true);
         try {
           const response = await fetch(url, { method: "POST", ...options });
-          const data = await response.json();
+          // A hosting platform's own size limit answers with plain text, not JSON.
+          const data = response.status === 413 ? { detail: "That file or text is too large." } : await response.json();
           if (!response.ok) {
             const detail = typeof data.detail === "string" ? data.detail : "Check your input and try again.";
             status.hidden = true;
