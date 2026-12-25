@@ -19,3 +19,5 @@ class RecurringPayment:
     currency: str
     cadence: str
     annual_cost: Decimal
+    last_charged_on: date
+    occurrences: int

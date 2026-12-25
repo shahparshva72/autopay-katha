@@ -54,11 +54,11 @@ make smoke
 | --- | --- |
 | FastAPI `/health` endpoint | Working, covered by pytest |
 | Repository scaffold | Working |
-| Sarvam client and smoke command | Implemented; smoke not yet run |
-| PDF parsing | Planned |
-| Debit SMS parsing | Planned |
-| Merchant normalization | Planned |
-| Recurring-payment detection | Planned |
+| Sarvam client and smoke command | Working |
+| Text-PDF statement parsing | Working (local, `pypdf`), covered by pytest |
+| Debit SMS parsing | Working (local regex), covered by pytest |
+| Merchant normalization | Local rules for common subscriptions; Sarvam fallback planned |
+| Recurring-payment detection | Weekly/monthly/quarterly/yearly with annual cost, covered by pytest |
 | Cancellation-location guidance | Planned |
 | Sarvam Vision integration | Planned |
 | Voice Agents integration | Planned |
