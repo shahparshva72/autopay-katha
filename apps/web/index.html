@@ -30,9 +30,10 @@
         <h2>Upload a bank statement PDF</h2>
         <form id="pdf-form">
           <input id="pdf-file" type="file" accept="application/pdf,.pdf" required>
+          <input id="pdf-password" type="password" autocomplete="off" placeholder="PDF password (if locked)">
           <button type="submit">Analyze statement</button>
         </form>
-        <p class="note">Text PDFs only. Scanned and password-protected PDFs aren't supported yet.</p>
+        <p class="note">Text PDFs only; scanned PDFs aren't supported yet. Bank statements are often locked with a password such as part of your name plus date of birth. The password is used only to open the file and is never stored.</p>
       </section>
 
       <section>
@@ -122,7 +123,10 @@
       document.getElementById("pdf-form").addEventListener("submit", (event) => {
         event.preventDefault();
         const file = document.getElementById("pdf-file").files[0];
-        if (file) analyze("/analyze/statement", { headers: { "Content-Type": "application/pdf" }, body: file });
+        const password = document.getElementById("pdf-password").value;
+        const headers = { "Content-Type": "application/pdf" };
+        if (password) headers["X-PDF-Password"] = encodeURIComponent(password);
+        if (file) analyze("/analyze/statement", { headers, body: file });
       });
 
       document.getElementById("sms-form").addEventListener("submit", (event) => {

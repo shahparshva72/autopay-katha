@@ -38,7 +38,7 @@ make run
 
 API:
 
-- `POST /analyze/statement` — body is the raw statement PDF (`Content-Type: application/pdf`, max 10 MB).
+- `POST /analyze/statement` — body is the raw statement PDF (`Content-Type: application/pdf`, max 10 MB). For a locked PDF, send its password percent-encoded in the `X-PDF-Password` header; it is never stored or logged.
 - `POST /analyze/sms` — JSON `{"text": "<one or more debit SMS>"}`.
 
 Both return the debits found, each recurring payment (merchant, cadence, amount, annual cost, last charge, charges seen), and the total annual cost. Interactive docs are at `/docs`.
@@ -62,7 +62,8 @@ make smoke
 | FastAPI `/health` endpoint | Working, covered by pytest |
 | `/analyze/statement` and `/analyze/sms` endpoints | Working, covered by pytest |
 | Web UI (upload PDF or paste SMS, see recurring payments) | Working, served at `/` |
-| Password-protected and scanned PDFs | Not supported yet (clear error / no debits found) |
+| Password-protected PDFs (RC4 and AES) | Working with the PDF password, covered by pytest |
+| Scanned PDFs | Not supported yet (no debits found) |
 | Repository scaffold | Working |
 | Sarvam client and smoke command | Working |
 | Text-PDF statement parsing | Working (local, `pypdf`), covered by pytest |

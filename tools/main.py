@@ -1,8 +1,9 @@
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import unquote
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
@@ -83,15 +84,24 @@ async def analyze_sms(request: Request) -> AnalysisResponse:
     "/analyze/statement",
     openapi_extra={"requestBody": {"required": True, "content": {"application/pdf": {}}}},
 )
-async def analyze_statement(request: Request) -> AnalysisResponse:
-    """Body is the raw PDF bytes (Content-Type: application/pdf)."""
+async def analyze_statement(
+    request: Request,
+    pdf_password: str = Header("", alias="X-PDF-Password", max_length=1024),
+) -> AnalysisResponse:
+    """Body is the raw PDF bytes (Content-Type: application/pdf).
+
+    For a locked PDF, send its password percent-encoded (UTF-8) in the X-PDF-Password header.
+    The password is only used to open the file; it is never stored or logged.
+    """
     pdf = await _read_body(request, MAX_PDF_BYTES, f"PDF is larger than {MAX_PDF_BYTES // (1024 * 1024)} MB")
     if not pdf.startswith(b"%PDF"):
         raise HTTPException(400, "Upload a PDF file")
     try:
-        transactions = await run_in_threadpool(parse_statement_pdf, pdf)
+        transactions = await run_in_threadpool(parse_statement_pdf, pdf, unquote(pdf_password))
     except EncryptedPdfError:
-        raise HTTPException(400, "Password-protected PDFs aren't supported yet; upload an unlocked copy")
+        if pdf_password:
+            raise HTTPException(400, "Wrong PDF password")
+        raise HTTPException(400, "This PDF is password-protected; enter its password and try again")
     except (PdfReadError, DependencyError):
         raise HTTPException(400, "Couldn't read this PDF")
     return _analyze(transactions)
