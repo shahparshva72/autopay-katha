@@ -1,17 +1,16 @@
 .PHONY: setup run test eval smoke
 
 setup:
-	python3 -m venv .venv
-	.venv/bin/pip install -r requirements.txt
+	uv sync
 
 run:
-	.venv/bin/uvicorn tools.main:app --reload
+	uv run uvicorn tools.main:app --reload
 
 test:
-	.venv/bin/pytest -q
+	uv run pytest -q
 
 eval:
 	@echo "eval harness is scaffolded but not implemented yet"
 
 smoke:
-	.venv/bin/python -m tools.smoke
+	uv run python -m tools.smoke
