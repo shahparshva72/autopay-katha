@@ -11,7 +11,7 @@ KNOWN_MERCHANTS: dict[str, tuple[str, ...]] = {
     "Spotify": ("SPOTIFY",),
     "Amazon Prime": ("AMAZON PRIME", "AMAZONPRIME", "AMZNPRIME", "PRIME VIDEO", "PRIMEVIDEO"),
     "YouTube Premium": ("YOUTUBE", "YOUTUBEPREMIUM"),
-    "JioHotstar": ("HOTSTAR",),
+    "JioHotstar": ("HOTSTAR", "JIOHOTSTAR"),
     "SonyLIV": ("SONYLIV",),
     "ZEE5": ("ZEE5",),
     "Apple": ("APPLE COM", "APPLE SERVICES", "APPLECOM", "ITUNES"),
@@ -34,7 +34,7 @@ _RAIL_TOKENS = {
 
 
 def _collapse(descriptor: str) -> str:
-    text = re.sub(r"([A-Z0-9._-]+)@[A-Z0-9.]+", r"\1", descriptor.upper())
+    text = re.sub(r"@[A-Z0-9.]+", "", descriptor.upper())
     return " ".join(re.sub(r"[^A-Z0-9]+", " ", text).split())
 
 
@@ -45,7 +45,7 @@ def _is_noise(token: str) -> bool:
 def normalize_merchant_descriptor(descriptor: str) -> str:
     collapsed = _collapse(descriptor)
     for name, patterns in KNOWN_MERCHANTS.items():
-        if any(re.search(r"\b" + re.escape(p), collapsed) for p in patterns):
+        if any(re.search(r"\b" + re.escape(p) + r"(?:COM|INDIA|IN|BILL)*\d*\b", collapsed) for p in patterns):
             return name
     tokens = [t for t in collapsed.split() if not _is_noise(t)]
     if not tokens:

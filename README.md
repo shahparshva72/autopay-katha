@@ -41,7 +41,7 @@ API:
 - `POST /analyze/statement` — body is the raw statement PDF (`Content-Type: application/pdf`, max 10 MB). For a locked PDF, send its password percent-encoded in the `X-PDF-Password` header; it is never stored or logged.
 - `POST /analyze/sms` — JSON `{"text": "<one or more debit SMS>"}`.
 
-Both return the debits found, each recurring payment (merchant, cadence, amount, annual cost, last charge, charges seen), and the total annual cost. Interactive docs are at `/docs`.
+Both return the debits found, each recurring payment (merchant, cadence, amount, annual cost, last charge, charges seen, and `cancellation` — steps and an official-page link for cancelling it), the total annual cost, and `mandate_steps` for checking the payment mandate itself. Interactive docs are at `/docs`.
 
 Run tests:
 
@@ -70,7 +70,8 @@ make smoke
 | Debit SMS parsing | Working (local regex), covered by pytest |
 | Merchant normalization | Local rules for common subscriptions; Sarvam fallback planned |
 | Recurring-payment detection | Weekly/monthly/quarterly/yearly with annual cost, covered by pytest |
-| Cancellation-location guidance | Planned |
+| Stopped subscriptions | Reported as "(looks stopped, not in total)" and excluded from the total annual cost |
+| Cancellation-location guidance | Working (13 merchants from official pages; others general advice) |
 | Sarvam Vision integration | Planned |
 | Voice Agents integration | Planned |
 | Synthetic evaluation harness | Planned |

@@ -174,3 +174,71 @@ Rs 299.00 debited from A/c XX1234 on 07-01-26 to HOTSTAR. Ref 3"""
         (Decimal("119.00"), "SPOTIFY"),
         (Decimal("299.00"), "HOTSTAR"),
     ]
+
+
+def test_comma_only_amount_does_not_crash() -> None:
+    text = "Rs , debited from A/c XX1 on 05-01-26 to NETFLIX. Ref 1"
+    assert parse_debit_sms(text) == []
+
+
+def test_amount_above_max_is_skipped_sms() -> None:
+    big = "9" * 30 + ".00"
+    text = f"Rs {big} debited from A/c XX1 on 05-01-26 to NETFLIX. Ref 1"
+    assert parse_debit_sms(text) == []
+    at_max = "Rs 1000000000.00 debited from A/c XX1 on 05-01-26 to NETFLIX. Ref 1"
+    assert len(parse_debit_sms(at_max)) == 1
+    over = "Rs 1000000001.00 debited from A/c XX1 on 05-01-26 to NETFLIX. Ref 1"
+    assert parse_debit_sms(over) == []
+
+
+def test_amount_above_max_is_skipped_statement() -> None:
+    big = "9" * 30 + ".00"
+    text = f"Opening Balance 1,000.00\n05/01/2026 NACH-DR-NETFLIX {big} 800.00"
+    assert parse_statement_text(text) == []
+    huge_balance = f"05/01/2026 NACH-DR-NETFLIX 199.00 {'9' * 30}.00"
+    assert len(parse_statement_text(huge_balance)) == 1
+    huge_opening = f"Opening Balance {'9' * 30}.00\n05/01/2026 NACH-DR-NETFLIX 199.00 1,000.00"
+    parse_statement_text(huge_opening)
+
+
+def test_comma_only_cells_do_not_crash() -> None:
+    assert isinstance(parse_statement_text("05/01/2026 X ,.00 100.00"), list)
+    assert isinstance(parse_statement_text("05/01/2026 X ,,,,.00"), list)
+
+
+def test_separated_dr_marker_cell() -> None:
+    text = "05/01/2026 NACH-DR-NETFLIX 199.00 DR 1,000.00"
+    [txn] = parse_statement_text(text)
+    assert txn.amount == Decimal("199.00")
+
+
+def test_dash_empty_cells() -> None:
+    text = "Opening Balance 1,000.00\n05/01/2026 NACH-DR-NETFLIX 199.00 - 801.00"
+    [txn] = parse_statement_text(text)
+    assert txn.amount == Decimal("199.00")
+    credit = "Opening Balance 1,000.00\n05/01/2026 REFUND - 199.00 1,199.00"
+    assert parse_statement_text(credit) == []
+
+
+def test_row_parsing_is_fast_on_adversarial_lines() -> None:
+    import time
+
+    long_line = "05/01/2026 NARR " + "1.00 " * 3000 + "x"
+    short_lines = "\n".join("05/01/2026 NARR " + "1.00 " * 390 + "x" for _ in range(100))
+    start = time.perf_counter()
+    parse_statement_text(long_line)
+    parse_statement_text(short_lines)
+    assert time.perf_counter() - start < 1.0
+
+
+def test_lines_over_max_line_chars_are_skipped() -> None:
+    line = "05/01/2026 NACH-DR-NETFLIX 199.00 1,000.00 " + "x" * 2000
+    assert parse_statement_text(line) == []
+
+
+def test_reversal_messages_are_skipped() -> None:
+    for word in ("reversed", "reversal", "refunded"):
+        text = f"Rs 199.00 debited from A/c XX1 on 05-01-26 to NETFLIX {word}. Ref 1"
+        assert parse_debit_sms(text) == [], word
+    text = "refund of Rs 199.00 debited from A/c XX1 on 05-01-26 to NETFLIX. Ref 1"
+    assert parse_debit_sms(text) == []

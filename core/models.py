@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from core.cancellation import CancellationGuide
+
 
 @dataclass(frozen=True)
 class Transaction:
@@ -21,3 +23,5 @@ class RecurringPayment:
     annual_cost: Decimal
     last_charged_on: date
     occurrences: int
+    active: bool
+    cancellation: CancellationGuide

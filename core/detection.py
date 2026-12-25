@@ -9,6 +9,7 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
 
+from core.cancellation import get_cancellation_guide
 from core.merchants import normalize_merchant_descriptor
 from core.models import RecurringPayment, Transaction
 
@@ -35,6 +36,7 @@ def _cadence_for(intervals: list[int]) -> str | None:
 
 
 def detect_recurring_payments(transactions: list[Transaction]) -> list[RecurringPayment]:
+    reference = max((t.occurred_on for t in transactions), default=None)
     groups: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
     for transaction in transactions:
         merchant = normalize_merchant_descriptor(transaction.merchant_descriptor)
@@ -57,6 +59,9 @@ def detect_recurring_payments(transactions: list[Transaction]) -> list[Recurring
             continue
         latest = charges[-1]
         charges_per_year = CADENCES[cadence][2]
+        active = (
+            reference is not None and (reference - latest.occurred_on).days <= CADENCES[cadence][1] + 7
+        )
         results.append(
             RecurringPayment(
                 merchant=merchant,
@@ -66,6 +71,8 @@ def detect_recurring_payments(transactions: list[Transaction]) -> list[Recurring
                 annual_cost=(latest.amount * charges_per_year).quantize(Decimal("0.01"), ROUND_HALF_UP),
                 last_charged_on=latest.occurred_on,
                 occurrences=len(charges),
+                active=active,
+                cancellation=get_cancellation_guide(merchant),
             )
         )
-    return sorted(results, key=lambda p: p.annual_cost, reverse=True)
+    return sorted(results, key=lambda p: (not p.active, -p.annual_cost))
