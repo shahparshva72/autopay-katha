@@ -90,11 +90,21 @@
         mandateSteps.replaceChildren();
       }
 
+      function showMandate(steps) {
+        for (const step of steps) {
+          const li = document.createElement("li");
+          li.textContent = step;
+          mandateSteps.append(li);
+        }
+        mandate.hidden = false;
+      }
+
       function render(data) {
         const range = data.first_debit_on ? ` between ${data.first_debit_on} and ${data.last_debit_on}` : "";
         const debits = `${data.debits_found} ${data.debits_found === 1 ? "debit" : "debits"}`;
         if (!data.recurring.length) {
           show(`Found ${debits}${range}, but no recurring payments.`);
+          showMandate(data.mandate_steps);
           return;
         }
         const count = data.recurring.length;
@@ -149,12 +159,7 @@
         }
         table.hidden = false;
         total.textContent = `Total per year: ${inr.format(Number(data.total_annual_cost))}`;
-        for (const step of data.mandate_steps) {
-          const li = document.createElement("li");
-          li.textContent = step;
-          mandateSteps.append(li);
-        }
-        mandate.hidden = false;
+        showMandate(data.mandate_steps);
       }
 
       async function analyze(url, options) {
