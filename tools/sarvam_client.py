@@ -21,6 +21,7 @@ def short_chat_completion(prompt: str, max_tokens: int = 8) -> str:
         messages=[{"role": "user", "content": prompt}],
         max_tokens=max_tokens,
         temperature=0,
+        reasoning_effort="none",
     )
     content = response.choices[0].message.content
     return content or ""
