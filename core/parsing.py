@@ -59,17 +59,18 @@ def _extract_merchant(message: str) -> str | None:
 
 
 def _split_messages(text: str) -> list[str]:
-    blocks = [b for b in re.split(r"\n\s*\n", text) if b.strip()]
-    if len(blocks) > 1:
-        return [" ".join(b.split()) for b in blocks]
+    """Blank lines always separate messages; within a block, a line with an amount starts a new one."""
     messages: list[str] = []
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        if messages and not _AMOUNT_RE.search(line) and not _SKIP_RE.search(line):
-            messages[-1] += " " + line
-        else:
-            messages.append(line)
+    for block in re.split(r"\n\s*\n", text):
+        block_messages: list[str] = []
+        for line in block.splitlines():
+            if not line.strip():
+                continue
+            if block_messages and not _AMOUNT_RE.search(line) and not _SKIP_RE.search(line):
+                block_messages[-1] += " " + line
+            else:
+                block_messages.append(line)
+        messages += block_messages
     return [" ".join(m.split()) for m in messages]
 
 
@@ -174,10 +175,21 @@ def parse_statement_text(text: str) -> list[Transaction]:
     return transactions
 
 
+class EncryptedPdfError(ValueError):
+    pass
+
+
 def extract_pdf_text(pdf: str | Path | bytes) -> str:
     from pypdf import PdfReader
+    from pypdf.errors import DependencyError
 
-    reader = PdfReader(BytesIO(pdf) if isinstance(pdf, bytes) else pdf)
+    try:
+        reader = PdfReader(BytesIO(pdf) if isinstance(pdf, bytes) else pdf)
+        locked = reader.is_encrypted and not reader.decrypt("")
+    except DependencyError as error:  # AES-encrypted; pypdf needs `cryptography` to open it
+        raise EncryptedPdfError("PDF is AES-encrypted") from error
+    if locked:
+        raise EncryptedPdfError("PDF is password-protected")
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 

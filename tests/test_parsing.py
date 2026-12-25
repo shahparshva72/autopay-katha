@@ -159,3 +159,18 @@ Opening Balance 2,00,000.00
     parsed = [(t.occurred_on, t.amount) for t in parse_statement_text(statement)]
 
     assert parsed == [(date(2026, 1, 5), Decimal("199.00")), (date(2026, 2, 5), Decimal("199.00"))]
+
+
+def test_parse_debit_sms_mixed_line_and_blank_line_separators() -> None:
+    sms = """Rs 199.00 debited from A/c XX1234 on 05-01-26 to NETFLIX. Ref 1
+Rs 119.00 debited from A/c XX1234 on 06-01-26 to SPOTIFY. Ref 2
+
+Rs 299.00 debited from A/c XX1234 on 07-01-26 to HOTSTAR. Ref 3"""
+
+    parsed = [(t.amount, t.merchant_descriptor) for t in parse_debit_sms(sms)]
+
+    assert parsed == [
+        (Decimal("199.00"), "NETFLIX"),
+        (Decimal("119.00"), "SPOTIFY"),
+        (Decimal("299.00"), "HOTSTAR"),
+    ]

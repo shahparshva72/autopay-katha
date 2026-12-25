@@ -17,7 +17,7 @@ flowchart LR
 ## Repository layout
 
 - `core/` — parsing, merchant normalization, recurring-payment detection, and guardrails; no model calls.
-- `tools/` — FastAPI service used by agents, including `/health` and the Sarvam client.
+- `tools/` — FastAPI service (`/health`, `/analyze/*`, serves the web page) and the Sarvam client.
 - `apps/` — agent configuration, web UI, and voice configuration.
 - `eval/` — synthetic statement generator and scoring harness.
 - `tests/` — pytest tests.
@@ -30,11 +30,18 @@ cp .env.example .env
 # Add your Sarvam key to .env before running make smoke.
 ```
 
-Run the API:
+Run the API and web page (open <http://localhost:8000>):
 
 ```bash
 make run
 ```
+
+API:
+
+- `POST /analyze/statement` — body is the raw statement PDF (`Content-Type: application/pdf`, max 10 MB).
+- `POST /analyze/sms` — JSON `{"text": "<one or more debit SMS>"}`.
+
+Both return the debits found, each recurring payment (merchant, cadence, amount, annual cost, last charge, charges seen), and the total annual cost. Interactive docs are at `/docs`.
 
 Run tests:
 
@@ -53,6 +60,9 @@ make smoke
 | Area | Status |
 | --- | --- |
 | FastAPI `/health` endpoint | Working, covered by pytest |
+| `/analyze/statement` and `/analyze/sms` endpoints | Working, covered by pytest |
+| Web UI (upload PDF or paste SMS, see recurring payments) | Working, served at `/` |
+| Password-protected and scanned PDFs | Not supported yet (clear error / no debits found) |
 | Repository scaffold | Working |
 | Sarvam client and smoke command | Working |
 | Text-PDF statement parsing | Working (local, `pypdf`), covered by pytest |

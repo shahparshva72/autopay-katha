@@ -4,11 +4,132 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Autopay Katha</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #1f2933; }
+      h1 { margin-bottom: 0.25rem; }
+      .lead { margin-top: 0; color: #52606d; }
+      section { border: 1px solid #d9e2ec; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+      h2 { font-size: 1.1rem; margin-top: 0; }
+      textarea { width: 100%; min-height: 8rem; box-sizing: border-box; font: inherit; }
+      button { margin-top: 0.5rem; padding: 0.4rem 1rem; font: inherit; cursor: pointer; }
+      table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+      th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #e4e7eb; }
+      td.num, th.num { text-align: right; }
+      .error { color: #b42318; }
+      .total { font-size: 1.2rem; font-weight: 600; }
+      .note { font-size: 0.9rem; color: #52606d; }
+    </style>
   </head>
   <body>
     <main>
       <h1>Autopay Katha</h1>
-      <p>Web UI scaffold. Statement upload and recurring-payment review are planned.</p>
+      <p class="lead">Find the recurring payments in your bank statement or debit SMS, and what they cost each year.</p>
+      <p class="note">Your statement and SMS are processed on this server only; nothing is sent to an AI service. Autopay Katha never cancels a payment for you.</p>
+
+      <section>
+        <h2>Upload a bank statement PDF</h2>
+        <form id="pdf-form">
+          <input id="pdf-file" type="file" accept="application/pdf,.pdf" required>
+          <button type="submit">Analyze statement</button>
+        </form>
+        <p class="note">Text PDFs only. Scanned and password-protected PDFs aren't supported yet.</p>
+      </section>
+
+      <section>
+        <h2>Or paste debit SMS messages</h2>
+        <form id="sms-form">
+          <textarea id="sms-text" required placeholder="Rs 199.00 debited from A/c XX1234 on 05-01-26 to NETFLIX. Ref 123"></textarea>
+          <button type="submit">Analyze SMS</button>
+        </form>
+      </section>
+
+      <section id="results" hidden>
+        <h2>Recurring payments</h2>
+        <p id="status"></p>
+        <table id="table" hidden>
+          <thead>
+            <tr>
+              <th>Merchant</th><th>Cadence</th><th class="num">Amount</th>
+              <th class="num">Per year</th><th>Last charged</th><th class="num">Charges seen</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="total" class="total"></p>
+      </section>
     </main>
+
+    <script>
+      const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+      const results = document.getElementById("results");
+      const status = document.getElementById("status");
+      const table = document.getElementById("table");
+      const rows = document.getElementById("rows");
+      const total = document.getElementById("total");
+
+      function show(message, isError) {
+        results.hidden = false;
+        status.textContent = message;
+        status.className = isError ? "error" : "";
+        table.hidden = true;
+        rows.replaceChildren();
+        total.textContent = "";
+      }
+
+      function render(data) {
+        const range = data.first_debit_on ? ` between ${data.first_debit_on} and ${data.last_debit_on}` : "";
+        const debits = `${data.debits_found} ${data.debits_found === 1 ? "debit" : "debits"}`;
+        if (!data.recurring.length) {
+          show(`Found ${debits}${range}, but no recurring payments.`);
+          return;
+        }
+        const count = data.recurring.length;
+        show(`Found ${debits}${range}; ${count} ${count === 1 ? "payment looks" : "payments look"} recurring.`);
+        for (const p of data.recurring) {
+          const tr = document.createElement("tr");
+          const cells = [
+            [p.merchant], [p.cadence], [inr.format(Number(p.amount)), "num"],
+            [inr.format(Number(p.annual_cost)), "num"], [p.last_charged_on], [String(p.occurrences), "num"],
+          ];
+          for (const [text, cls] of cells) {
+            const td = document.createElement("td");
+            td.textContent = text;
+            if (cls) td.className = cls;
+            tr.append(td);
+          }
+          rows.append(tr);
+        }
+        table.hidden = false;
+        total.textContent = `Total per year: ${inr.format(Number(data.total_annual_cost))}`;
+      }
+
+      async function analyze(url, options) {
+        show("Analyzing…");
+        try {
+          const response = await fetch(url, { method: "POST", ...options });
+          const data = await response.json();
+          if (!response.ok) {
+            const detail = typeof data.detail === "string" ? data.detail : "Check your input and try again.";
+            show(detail, true);
+            return;
+          }
+          render(data);
+        } catch {
+          show("Couldn't reach the server.", true);
+        }
+      }
+
+      document.getElementById("pdf-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const file = document.getElementById("pdf-file").files[0];
+        if (file) analyze("/analyze/statement", { headers: { "Content-Type": "application/pdf" }, body: file });
+      });
+
+      document.getElementById("sms-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const text = document.getElementById("sms-text").value;
+        analyze("/analyze/sms", { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      });
+    </script>
   </body>
 </html>
