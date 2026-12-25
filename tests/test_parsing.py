@@ -135,3 +135,14 @@ def test_parse_statement_text_blank_balance_keeps_last_known_balance() -> None:
     parsed = [(t.amount, t.merchant_descriptor) for t in parse_statement_text(statement)]
 
     assert parsed == [(Decimal("199.00"), "NACH-DR-NETFLIX"), (Decimal("119.00"), "UPI/spotify@ybl/Spotify")]
+
+
+def test_parse_statement_text_narration_ending_in_dash() -> None:
+    statement = """Opening Balance 1,50,000.00
+05/01/2026 NACH NETFLIX - 199.00 DR 1,49,801.00
+06/01/2026 UPI SPOTIFY - 119.00 - 1,49,682.00
+07/01/2026 REFUND AMAZON - - 500.00 1,50,182.00"""
+
+    parsed = [(t.amount, t.merchant_descriptor) for t in parse_statement_text(statement)]
+
+    assert parsed == [(Decimal("199.00"), "NACH NETFLIX"), (Decimal("119.00"), "UPI SPOTIFY")]

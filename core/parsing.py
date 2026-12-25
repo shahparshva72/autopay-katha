@@ -143,9 +143,12 @@ def parse_statement_text(text: str) -> list[Transaction]:
     for occurred_on, narration, amounts in rows:
         balance = amounts[-1][0] if len(amounts) >= 2 else None
         if len(amounts) >= 3:
-            withdrawal, deposit = abs(amounts[0][0] or 0), abs(amounts[1][0] or 0)
-            is_debit = withdrawal > 0 and deposit == 0
-            amount = withdrawal if is_debit else deposit
+            (withdrawal, withdrawal_marker), (deposit, deposit_marker) = amounts[-3], amounts[-2]
+            withdrawal, deposit = abs(withdrawal or 0), abs(deposit or 0)
+            if withdrawal > 0 and deposit == 0:
+                amount, is_debit = withdrawal, withdrawal_marker != "CR"
+            else:
+                amount, is_debit = deposit, deposit_marker == "DR"
         else:
             amount, marker = abs(amounts[0][0] or 0), amounts[0][1]
             if marker:
