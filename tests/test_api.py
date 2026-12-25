@@ -61,7 +61,7 @@ def test_analyze_sms() -> None:
                 "active": True,
                 "cancellation": {
                     "steps": [
-                        "Sign in at netflix.com/cancelplan and select Finish Cancellation.",
+                        "Sign in at netflix.com/cancelplan, select Cancel, then Finish Cancellation.",
                         "If there is no cancel option, cancel with the partner that bills you (see your Account page).",
                     ],
                     "url": "https://help.netflix.com/en/node/407",

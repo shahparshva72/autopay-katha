@@ -20,7 +20,7 @@ _APP_STORE = "If Apple or Google Play bills you, cancel in that store's subscrip
 GUIDES: dict[str, CancellationGuide] = {
     "Netflix": CancellationGuide(
         (
-            "Sign in at netflix.com/cancelplan and select Finish Cancellation.",
+            "Sign in at netflix.com/cancelplan, select Cancel, then Finish Cancellation.",
             "If there is no cancel option, cancel with the partner that bills you (see your Account page).",
         ),
         "https://help.netflix.com/en/node/407",
@@ -48,7 +48,7 @@ GUIDES: dict[str, CancellationGuide] = {
             "If you paid by card, UPI or wallet, open My Purchases on SonyLIV and click Cancel.",
             _APP_STORE,
         ),
-        "https://www.sonyliv.com/cancelsubscription",
+        "https://help.sonyliv.com/categories/cat-subscription/articles/how-can-i-cancel-my-subscription",
     ),
     "ZEE5": CancellationGuide(
         (
