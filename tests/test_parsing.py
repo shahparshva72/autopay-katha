@@ -146,3 +146,16 @@ def test_parse_statement_text_narration_ending_in_dash() -> None:
     parsed = [(t.amount, t.merchant_descriptor) for t in parse_statement_text(statement)]
 
     assert parsed == [(Decimal("199.00"), "NACH NETFLIX"), (Decimal("119.00"), "UPI SPOTIFY")]
+
+
+def test_parse_statement_text_uses_first_opening_balance() -> None:
+    statement = """Opening Balance 1,50,000.00
+01/01/2026 REFUND AMAZON 500.00 1,50,500.00
+05/01/2026 NACH-DR-NETFLIX 199.00 1,50,301.00
+31/01/2026 SALARY JAN 49,699.00 2,00,000.00
+Opening Balance 2,00,000.00
+05/02/2026 NACH-DR-NETFLIX 199.00 1,99,801.00"""
+
+    parsed = [(t.occurred_on, t.amount) for t in parse_statement_text(statement)]
+
+    assert parsed == [(date(2026, 1, 5), Decimal("199.00")), (date(2026, 2, 5), Decimal("199.00"))]

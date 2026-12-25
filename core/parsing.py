@@ -126,7 +126,8 @@ def parse_statement_text(text: str) -> list[Transaction]:
     for line in text.splitlines():
         opening = _OPENING_RE.search(line)
         if opening:
-            opening_balance = _to_decimal(opening.group(1))
+            if opening_balance is None:
+                opening_balance = _to_decimal(opening.group(1))
             continue
         row = _ROW_RE.match(line)
         if not row:
