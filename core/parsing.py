@@ -117,13 +117,16 @@ def _parse_amount_cells(cells: str) -> list[tuple[Decimal, str]]:
 
 
 def parse_statement_text(text: str) -> list[Transaction]:
-    """Parse statement rows shaped like: date, narration, amount(s), balance."""
-    transactions = []
-    previous_balance: Decimal | None = None
+    """Parse statement rows shaped like: date, narration, amount(s), balance.
+
+    Rows may be oldest-first or newest-first; balance comparisons run oldest-first.
+    """
+    opening_balance: Decimal | None = None
+    rows: list[tuple[date, str, list[tuple[Decimal, str]]]] = []
     for line in text.splitlines():
         opening = _OPENING_RE.search(line)
         if opening:
-            previous_balance = _to_decimal(opening.group(1))
+            opening_balance = _to_decimal(opening.group(1))
             continue
         row = _ROW_RE.match(line)
         if not row:
@@ -131,9 +134,13 @@ def parse_statement_text(text: str) -> list[Transaction]:
         occurred_on = parse_date(row.group(1))
         if occurred_on is None:
             continue
-        narration = row.group(2).strip()
-        amounts = _parse_amount_cells(row.group(3))
+        rows.append((occurred_on, row.group(2).strip(), _parse_amount_cells(row.group(3))))
+    if len(rows) > 1 and rows[0][0] > rows[-1][0]:
+        rows.reverse()
 
+    transactions = []
+    previous_balance = opening_balance
+    for occurred_on, narration, amounts in rows:
         balance = amounts[-1][0] if len(amounts) >= 2 else None
         if len(amounts) >= 3:
             withdrawal, deposit = abs(amounts[0][0]), abs(amounts[1][0])

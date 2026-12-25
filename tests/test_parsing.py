@@ -103,3 +103,16 @@ def test_parse_statement_text_dash_and_negative_cells() -> None:
     parsed = [(t.amount, t.merchant_descriptor) for t in parse_statement_text(statement)]
 
     assert parsed == [(Decimal("199.00"), "NACH-DR-NETFLIX"), (Decimal("119.00"), "UPI/spotify@ybl/Spotify")]
+
+
+def test_parse_statement_text_newest_first() -> None:
+    statement = """Opening Balance 50,000.00
+08/01/2026 UPI/zomato@hdfc/Zomato 300.00 1,49,382.00
+07/01/2026 REFUND AMAZON 500.00 1,49,682.00
+06/01/2026 UPI/spotify@ybl/Spotify 119.00 1,49,182.00
+05/01/2026 NACH-DR-NETFLIX 199.00 1,49,301.00
+01/01/2026 SALARY JAN 1,00,000.00 1,49,500.00"""
+
+    parsed = [(t.occurred_on.day, t.amount) for t in parse_statement_text(statement)]
+
+    assert parsed == [(5, Decimal("199.00")), (6, Decimal("119.00")), (8, Decimal("300.00"))]
