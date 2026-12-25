@@ -116,3 +116,12 @@ def test_parse_statement_text_newest_first() -> None:
     parsed = [(t.occurred_on.day, t.amount) for t in parse_statement_text(statement)]
 
     assert parsed == [(5, Decimal("199.00")), (6, Decimal("119.00")), (8, Decimal("300.00"))]
+
+
+def test_parse_debit_sms_keeps_debit_before_amountless_otp() -> None:
+    sms = """Rs 199.00 debited from A/c XX1234 on 05-01-26 to NETFLIX. Ref 123
+Your OTP for login is 482913. Do not share it."""
+
+    parsed = [(t.amount, t.merchant_descriptor) for t in parse_debit_sms(sms)]
+
+    assert parsed == [(Decimal("199.00"), "NETFLIX")]

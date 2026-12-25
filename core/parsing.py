@@ -66,7 +66,7 @@ def _split_messages(text: str) -> list[str]:
     for line in text.splitlines():
         if not line.strip():
             continue
-        if messages and not _AMOUNT_RE.search(line):
+        if messages and not _AMOUNT_RE.search(line) and not _SKIP_RE.search(line):
             messages[-1] += " " + line
         else:
             messages.append(line)
